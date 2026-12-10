@@ -97,6 +97,8 @@ typedef struct {
     uint16_t x_offset;
     uint16_t y_offset;
     uint8_t  bpp;
+    uint8_t  alignx;
+	uint8_t  aligny;//用来对齐开窗大小，CO5300类似的AMOLED要求开窗位置以及宽高都是偶数
 } lcd_panel_info_t;
 
 typedef struct {

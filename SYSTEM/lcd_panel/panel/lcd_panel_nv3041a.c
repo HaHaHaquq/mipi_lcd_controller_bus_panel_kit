@@ -1,23 +1,14 @@
 #include "lcd_panel_nv3041a.h"
+#include "lcd_mipi_dcs.h"
 
-#define NV3041A_OP_WRITE_REG    0x02
-#define NV3041A_OP_WRITE_GRAM   0x32
-#define NV3041A_OP_READ_REG     0x03
-#define NV3041A_MAX_LINE_PIXELS 480
-#define ARRAY_LEN(a)            (sizeof(a) / sizeof((a)[0]))
-
-typedef struct {
-    lcd_panel_t     base;
-    lcd_panel_cfg_t cfg;
-} nv3041a_panel_t;
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 typedef struct {
     uint8_t reg;
     uint8_t val;
 } nv3041a_reg_pair_t;
 
-static nv3041a_panel_t s_nv3041a_panel;
-static uint8_t s_nv3041a_line_buf[NV3041A_MAX_LINE_PIXELS * 2];
+static mipi_dcs_panel_t s_nv3041a_panel;
 
 static const nv3041a_reg_pair_t k_seq_init[] = {
     {0xFF, 0xA5}, {0xE7, 0x10}, {0x35, 0x01}, {0x40, 0x01},
@@ -52,161 +43,44 @@ static const nv3041a_reg_pair_t k_seq_init[] = {
     {0xFF, 0x00},
 };
 
-static lcd_err_t write_reg_buf(lcd_bus_t *bus, uint8_t reg, const uint8_t *data, uint32_t len)
+static lcd_err_t nv3041a_vendor_init(mipi_dcs_panel_t *self)
 {
-    lcd_bus_cmd_t cmd = {
-        .opcode       = NV3041A_OP_WRITE_REG,
-        .addr_bits    = 24,
-        .addr         = ((uint32_t)reg << 8) & 0x0000FF00,
-        .lines_mode   = (len > 0) ? LCD_LINES_MODE_1C_1A_1D : LCD_LINES_MODE_1C_1A_0D,
-        .dummy_cycles = 0,
-    };
-    return lcd_bus_send(bus, &cmd, data, len);
-}
-
-static inline lcd_err_t write_reg1(lcd_bus_t *bus, uint8_t reg, uint8_t val)
-{
-    return write_reg_buf(bus, reg, &val, 1);
-}
-
-static lcd_err_t set_window(lcd_bus_t *bus, const lcd_panel_info_t *info,
-                            uint16_t x, uint16_t y, uint16_t w, uint16_t h)
-{
-    uint16_t xs = x + info->x_offset;
-    uint16_t xe = xs + w - 1;
-    uint16_t ys = y + info->y_offset;
-    uint16_t ye = ys + h - 1;
-
-    uint8_t col[4] = { (uint8_t)(xs >> 8), (uint8_t)xs, (uint8_t)(xe >> 8), (uint8_t)xe };
-    uint8_t row[4] = { (uint8_t)(ys >> 8), (uint8_t)ys, (uint8_t)(ye >> 8), (uint8_t)ye };
-
-    lcd_err_t err = write_reg_buf(bus, 0x2A, col, 4);
-    if (err != LCD_OK) return err;
-    return write_reg_buf(bus, 0x2B, row, 4);
-}
-
-static lcd_err_t nv3041a_init(lcd_panel_t *panel)
-{
-    nv3041a_panel_t *_self = CONTAINER_OF(panel, nv3041a_panel_t, base);
-    lcd_bus_t *_bus = panel->bus;
-    lcd_err_t err;
-
-    err = lcd_bus_init(_bus);
-    if (err != LCD_OK) return err;
-
-    if (_bus->ops->set_rst && _bus->ops->delay_ms) {
-        _bus->ops->set_rst(_bus, 1);
-        _bus->ops->delay_ms(20);
-        _bus->ops->set_rst(_bus, 0);
-        _bus->ops->delay_ms(200);
-        _bus->ops->set_rst(_bus, 1);
-        _bus->ops->delay_ms(120);
-    }
+    lcd_bus_t *bus = self->base.bus;
 
     for (size_t i = 0; i < ARRAY_LEN(k_seq_init); i++) {
-        err = write_reg1(_bus, k_seq_init[i].reg, k_seq_init[i].val);
+        lcd_err_t err = lcd_mipi_dcs_write_reg_single(self, k_seq_init[i].reg, k_seq_init[i].val);
         if (err != LCD_OK) return err;
-        if (k_seq_init[i].reg == 0x35) {
+        if (k_seq_init[i].reg == MIPI_DCS_SET_TEAR_ON) {
             /* NV3041A 0x3A: 0x01=RGB565, 0x00=RGB666 */
-            err = write_reg1(_bus, 0x3A, _self->cfg.colmod);
+            err = lcd_mipi_dcs_write_reg_single(self, MIPI_DCS_SET_PIXEL_FORMAT, self->cfg.colmod);
             if (err != LCD_OK) return err;
         }
     }
 
-    write_reg1(_bus, 0x11, 0x00);
-    if (_bus->ops->delay_ms) _bus->ops->delay_ms(120);
-    write_reg1(_bus, 0x29, 0x00);
-    if (_bus->ops->delay_ms) _bus->ops->delay_ms(20);
+    lcd_mipi_dcs_write_cmd(self, MIPI_DCS_EXIT_SLEEP_MODE);
+    if (bus->ops->delay_ms) bus->ops->delay_ms(120);
+    lcd_mipi_dcs_write_cmd(self, MIPI_DCS_SET_DISPLAY_ON);
+    if (bus->ops->delay_ms) bus->ops->delay_ms(20);
 
-    if (_bus->ops->set_bl) _bus->ops->set_bl(_bus, 1);
+    if (bus->ops->set_bl) bus->ops->set_bl(bus, 1);
     return LCD_OK;
 }
 
-static lcd_err_t nv3041a_flush(lcd_panel_t *panel, uint16_t x, uint16_t y,
-                               uint16_t w, uint16_t h, const void *pixels)
-{
-    nv3041a_panel_t *_self = CONTAINER_OF(panel, nv3041a_panel_t, base);
-    const lcd_panel_info_t *_info = &_self->cfg.info;
-    lcd_bus_t *_bus = panel->bus;
-
-    if (!pixels || w == 0 || h == 0) return LCD_ERR_INVALID_ARG;
-    if ((uint32_t)x + w > _info->width || (uint32_t)y + h > _info->height) {
-        return LCD_ERR_INVALID_ARG;
-    }
-
-    lcd_err_t err = set_window(_bus, _info, x, y, w, h);
-    if (err != LCD_OK) return err;
-
-    lcd_bus_cmd_t gram_cmd = {
-        .opcode       = NV3041A_OP_WRITE_GRAM,
-        .addr_bits    = 24,
-        .addr         = 0x002C00,
-        .lines_mode   = LCD_LINES_MODE_1C_1A_4D,
-        .dummy_cycles = 0,
-    };
-    uint32_t bytes = (uint32_t)w * (uint32_t)h * (_info->bpp / 8);
-    return lcd_bus_send(_bus, &gram_cmd, pixels, bytes);
-}
-
-static lcd_err_t nv3041a_fill(lcd_panel_t *panel, uint16_t x, uint16_t y,
-                              uint16_t w, uint16_t h, uint16_t color)
-{
-    nv3041a_panel_t *_self = CONTAINER_OF(panel, nv3041a_panel_t, base);
-    const lcd_panel_info_t *_info = &_self->cfg.info;
-    lcd_bus_t *_bus = panel->bus;
-
-    if (w == 0 || h == 0 || w > NV3041A_MAX_LINE_PIXELS) return LCD_ERR_INVALID_ARG;
-    if ((uint32_t)x + w > _info->width || (uint32_t)y + h > _info->height) {
-        return LCD_ERR_INVALID_ARG;
-    }
-
-    lcd_err_t err = set_window(_bus, _info, x, y, w, h);
-    if (err != LCD_OK) return err;
-
-    uint8_t hi = (uint8_t)(color >> 8);
-    uint8_t lo = (uint8_t)(color & 0xFF);
-    for (uint16_t i = 0; i < w; i++) {
-        s_nv3041a_line_buf[i * 2]     = hi;
-        s_nv3041a_line_buf[i * 2 + 1] = lo;
-    }
-
-    lcd_bus_cmd_t gram_cmd = {
-        .opcode       = NV3041A_OP_WRITE_GRAM,
-        .addr_bits    = 24,
-        .addr         = 0x002C00,
-        .lines_mode   = LCD_LINES_MODE_1C_1A_4D,
-        .dummy_cycles = 0,
-    };
-    return lcd_bus_send_repeat(_bus, &gram_cmd, s_nv3041a_line_buf, (uint16_t)(w * 2), h);
-}
-
-static lcd_err_t nv3041a_read_id(lcd_panel_t *panel, uint8_t *id, uint8_t len)
-{
-    lcd_bus_cmd_t cmd = {
-        .opcode       = NV3041A_OP_READ_REG,
-        .addr_bits    = 24,
-        .addr         = 0x000400,
-        .lines_mode   = LCD_LINES_MODE_1C_1A_1D,
-        .dummy_cycles = 0,
-    };
-    return lcd_bus_recv(panel->bus, &cmd, id, len);
-}
-
-static lcd_err_t nv3041a_display_on(lcd_panel_t *panel, bool on)
-{
-    return write_reg1(panel->bus, on ? 0x29 : 0x28, 0x00);
-}
-
-static const lcd_panel_ops_t g_nv3041a_ops = {
-    .lcd_init       = nv3041a_init,
-    .lcd_flush      = nv3041a_flush,
-    .lcd_fill       = nv3041a_fill,
-    .lcd_read_id    = nv3041a_read_id,
-    .lcd_display_on = nv3041a_display_on,
+static const mipi_dcs_desc_t k_nv3041a_desc = {
+    .op_write_reg          = 0x02,
+    .op_write_gram         = 0x32,
+    .op_read_reg           = 0x03,
+    .read_dummy_cycles     = 0,
+    .single_cmd_zero_param = true,
+    .rst_pre_ms            = 20,
+    .rst_low_ms            = 200,
+    .rst_post_ms           = 120,
+    .vendor_init           = nv3041a_vendor_init,
 };
 
 static const lcd_panel_cfg_t g_nv3041a_default_cfg = {
-    .info       = { .width = 480, .height = 272, .x_offset = 0, .y_offset = 0, .bpp = 16 },
+    .info       = { .width = 480, .height = 272, .x_offset = 0, .y_offset = 0,
+                    .bpp = 16, .alignx = 1, .aligny = 1 },
     .colmod     = 0x01,
     .madctl     = 0x00,
     .invert     = false,
@@ -215,10 +89,6 @@ static const lcd_panel_cfg_t g_nv3041a_default_cfg = {
 
 lcd_panel_t *lcd_panel_create_nv3041a(lcd_bus_t *bus, const lcd_panel_cfg_t *cfg)
 {
-    if (!bus) return NULL;
-    s_nv3041a_panel.cfg       = cfg ? *cfg : g_nv3041a_default_cfg;
-    s_nv3041a_panel.base.ops  = &g_nv3041a_ops;
-    s_nv3041a_panel.base.info = &s_nv3041a_panel.cfg.info;
-    s_nv3041a_panel.base.bus  = bus;
-    return &s_nv3041a_panel.base;
+    return lcd_mipi_dcs_panel_init_inst(&s_nv3041a_panel, bus,
+                                        &k_nv3041a_desc, cfg, &g_nv3041a_default_cfg);
 }

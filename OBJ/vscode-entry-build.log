@@ -1,0 +1,9 @@
+*** Using Compiler 'V5.06 update 7 (build 960)', folder: 'D:\Program Files\keil\ARM\ARMCC\Bin'
+Build target 'Project'
+Note: source file '..\SYSTEM\lcd_panel\bus\lcd_bus_mh242x.c' - object file renamed from '..\OBJ\lcd_bus_mh242x.o' to '..\OBJ\lcd_bus_mh242x_1.o'.linking...
+..\OBJ\QSPI_Flash.sct(18): warning: L6314W: No section matches pattern *(.fontdata).
+Program Size: Code=17832 RO-data=5728 RW-data=64 ZI-data=24128  
+Finished: 0 information, 1 warning and 0 error messages.
+FromELF: creating hex file...
+"..\OBJ\Project.axf" - 0 Error(s), 1 Warning(s).
+Build Time Elapsed:  00:00:01

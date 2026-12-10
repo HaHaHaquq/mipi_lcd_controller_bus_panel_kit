@@ -6,9 +6,13 @@
 #include "syscalc.h"
 #include "lcd_if.h"
 #include "board_lcd.h"
+#include "vscode_demo.h"
+
+/* Set to 0 to return to the original four-color cycle. */
+#define LCD_DEMO_VSCODE 1
 
 USART_TypeDef* USART_TEST = USART1;
-extern const unsigned char gImage_cust[259200];
+//extern const unsigned char gImage_cust[259200];
 
 void UART_Configuration(uint32_t bound);
 void RCC_ClkConfiguration(void);
@@ -27,29 +31,49 @@ int main(void)
 	RCC_GetClocksFreq(&clocks);
 
 	PRINTF_LOG("\n");
-	PRINTF_LOG("SYSCLK: %3.1fMhz, HCLK: %3.1fMhz, PCLK1: %3.1fMhz, PCLK2: %3.1fMhz\n", \
-	(float)clocks.SYSCLK_Frequency/1000000, (float)clocks.HCLK_Frequency/1000000, \
-	(float)clocks.PCLK1_Frequency/1000000, (float)clocks.PCLK2_Frequency / 1000000);
+	PRINTF_LOG("SYSCLK: %luHz, HCLK: %luHz, PCLK1: %luHz, PCLK2: %luHz\n",
+	(unsigned long)clocks.SYSCLK_Frequency, (unsigned long)clocks.HCLK_Frequency,
+	(unsigned long)clocks.PCLK1_Frequency, (unsigned long)clocks.PCLK2_Frequency);
 	
 	lcd_panel_t *lcd = board_lcd_open();
-	lcd_init(lcd);
+	lcd_err_t lcd_result = lcd_init(lcd);
+	if (lcd_result != LCD_OK)
+	{
+		PRINTF_LOG("LCD init failed, result=%d\n", (int)lcd_result);
+		while (1) Delay_Ms(1000);
+	}
 
-//	lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0xF800);
-//	Delay_Ms(1000);
-	lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0x07E0);
-	Delay_Ms(1000);
-	lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0x001F);
-	Delay_Ms(1000);
-	lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0x0000);
-	
-	uint16_t px = ((lcd->info->width  - 360) / 2) & ~1;
-	uint16_t py = ((lcd->info->height - 360) / 2) & ~1;
-	lcd_draw_bitmap(lcd, px, py, 360, 360, gImage_cust);
-	PRINTF_LOG("LCD Fill + 360x360 Pict Done (%ux%u)\n", lcd->info->width, lcd->info->height);
+#if LCD_DEMO_VSCODE
+	if (lcd_result == LCD_OK) lcd_result = vscode_demo_start(lcd);
+	PRINTF_LOG("VS Code animation init=%d\n", (int)lcd_result);
+	while (lcd_result == LCD_OK)
+	{
+		Delay_Ms(20);
+		lcd_result = vscode_demo_tick(20);
+	}
+	PRINTF_LOG("LCD animation stopped, result=%d\n", (int)lcd_result);
+	while (1) Delay_Ms(1000);
+#else
+
 	while (1)
 	{
+		PRINTF_LOG("FILL WHITE 0xFFFF\n");
+		lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0xFFFF);
+		Delay_Ms(2000);
 
+		PRINTF_LOG("FILL RED   0xF800\n");
+		lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0xF800);
+		Delay_Ms(2000);
+
+		PRINTF_LOG("FILL GREEN 0x07E0\n");
+		lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0x07E0);
+		Delay_Ms(2000);
+
+		PRINTF_LOG("FILL BLUE  0x001F\n");
+		lcd_fill_rect(lcd, 0, 0, lcd->info->width, lcd->info->height, 0x001F);
+		Delay_Ms(2000);
 	}
+#endif
 }
 
 void RCC_ClkConfiguration(void)

@@ -372,7 +372,7 @@
             <ScatterFile>..\OBJ\QSPI_Flash.sct</ScatterFile>
             <IncludeLibs></IncludeLibs>
             <IncludeLibsPath></IncludeLibsPath>
-            <Misc></Misc>
+            <Misc>--entry=Reset_Handler</Misc>
             <LinkerInputFile></LinkerInputFile>
             <DisabledWarnings></DisabledWarnings>
           </LDads>
@@ -402,6 +402,11 @@
               <FileType>1</FileType>
               <FilePath>.\board_lcd.c</FilePath>
             </File>
+            <File>
+              <FileName>vscode_demo.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\vscode_demo.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -418,9 +423,9 @@
               <FilePath>..\SYSTEM\lcd_panel\panel\lcd_panel_co5300.c</FilePath>
             </File>
             <File>
-              <FileName>lcd_Info.c</FileName>
+              <FileName>lcd_mipi_dcs.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\SYSTEM\qlcd\lcd_Info.c</FilePath>
+              <FilePath>..\SYSTEM\lcd_panel\panel\lcd_mipi_dcs.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -598,9 +603,9 @@
           <GroupName>Bus</GroupName>
           <Files>
             <File>
-              <FileName>lcd_bus_mh242x.c</FileName>
+              <FileName>lcd_bus_mh242x_qspi.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\SYSTEM\lcd_panel\bus\lcd_bus_mh242x.c</FilePath>
+              <FilePath>..\SYSTEM\lcd_panel\bus\lcd_bus_mh242x_qspi.c</FilePath>
             </File>
           </Files>
         </Group>
